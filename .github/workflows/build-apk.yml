@@ -16,16 +16,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Cache buildozer global directory
-        uses: actions/cache@v4
-        with:
-          path: .buildozer_global
-          key: buildozer-global-v3-${{ hashFiles('mobile/buildozer.spec') }}
-
-      # 用官方 kivy/buildozer 镜像构建。
-      # 关键：先跑一次让 buildozer 把 Android SDK 拉下来；然后用 sdkmanager
-      # 自动接受许可并显式安装 build-tools（含 aidl），最后正式构建。
-      # 这样可根治 "Aidl not found, please install it."。
+      # 用官方 kivy/buildozer 镜像，以 root 运行（便于写入挂载目录），
+      # 用 `yes |` 自动回答 buildozer 的 “running as root, continue [y/n]?” 提示，
+      # 再用 sdkmanager 接受许可并安装 build-tools（含 aidl），最后正式构建。
       - name: Build APK with Buildozer
         run: |
           mkdir -p .buildozer_global
@@ -38,11 +31,13 @@ jobs:
               set -e
               cd /home/user/hostcwd
               export HOME=/home/user
-              echo "===== pass 1: prepare Android SDK (failure ignored) ====="
-              buildozer android debug || true
+              echo "===== pass 1: prepare Android SDK (yes answers root prompt; failure ignored) ====="
+              yes | buildozer android debug || true
               SDK="$HOME/.buildozer/android/platform/android-sdk"
               SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)
-              if [ -z "$SDKM" ]; then SDKM=$(ls "$SDK"/tools/bin/sdkmanager 2>/dev/null | head -n1 || true); fi
+              if [ -z "$SDKM" ]; then
+                SDKM=$(ls "$SDK"/tools/bin/sdkmanager 2>/dev/null | head -n1 || true)
+              fi
               echo "SDK=$SDK"
               echo "SDKM=$SDKM"
               if [ -n "$SDKM" ]; then
@@ -52,7 +47,7 @@ jobs:
               echo "===== verify aidl ====="
               ls -la "$SDK"/build-tools/*/aidl 2>/dev/null || echo "(aidl not found yet)"
               echo "===== pass 2: real build ====="
-              buildozer -v android debug
+              yes | buildozer -v android debug
             '
 
       - name: Show produced files
