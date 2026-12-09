@@ -1,8 +1,5 @@
 name: Build Android APK
 
-# 触发方式：
-#  1) push 到 main/master 自动构建
-#  2) 也可在 GitHub 页面 Actions -> Build Android APK -> Run workflow 手动触发
 on:
   push:
     branches: [ main, master ]
@@ -19,19 +16,54 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      # 使用专为 GitHub Actions 设计的 buildozer action（v1.2.0 修复了 SDK/许可相关的问题，
-      # 可避免 "Aidl not found"）。workdir 指向含 buildozer.spec 的 mobile 目录。
-      - name: Build APK with Buildozer
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
+      - name: Cache buildozer global directory
+        uses: actions/cache@v4
         with:
-          workdir: mobile
-          buildozer_version: stable
-          command: buildozer -v android debug
+          path: .buildozer_global
+          key: buildozer-global-v3-${{ hashFiles('mobile/buildozer.spec') }}
+
+      # 用官方 kivy/buildozer 镜像构建。
+      # 关键：先跑一次让 buildozer 把 Android SDK 拉下来；然后用 sdkmanager
+      # 自动接受许可并显式安装 build-tools（含 aidl），最后正式构建。
+      # 这样可根治 "Aidl not found, please install it."。
+      - name: Build APK with Buildozer
+        run: |
+          mkdir -p .buildozer_global
+          docker run --rm --user root \
+            -e HOME=/home/user \
+            -v "${{ github.workspace }}/mobile":/home/user/hostcwd \
+            -v "${{ github.workspace }}/.buildozer_global":/home/user/.buildozer \
+            --entrypoint /bin/bash \
+            kivy/buildozer:latest -c '
+              set -e
+              cd /home/user/hostcwd
+              export HOME=/home/user
+              echo "===== pass 1: prepare Android SDK (failure ignored) ====="
+              buildozer android debug || true
+              SDK="$HOME/.buildozer/android/platform/android-sdk"
+              SDKM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n1 || true)
+              if [ -z "$SDKM" ]; then SDKM=$(ls "$SDK"/tools/bin/sdkmanager 2>/dev/null | head -n1 || true); fi
+              echo "SDK=$SDK"
+              echo "SDKM=$SDKM"
+              if [ -n "$SDKM" ]; then
+                yes | "$SDKM" --sdk_root="$SDK" --licenses || true
+                yes | "$SDKM" --sdk_root="$SDK" "platform-tools" "platforms;android-33" "build-tools;33.0.0" || true
+              fi
+              echo "===== verify aidl ====="
+              ls -la "$SDK"/build-tools/*/aidl 2>/dev/null || echo "(aidl not found yet)"
+              echo "===== pass 2: real build ====="
+              buildozer -v android debug
+            '
+
+      - name: Show produced files
+        if: always()
+        run: |
+          echo "---- mobile/bin ----"
+          ls -la mobile/bin 2>/dev/null || echo "(no bin dir)"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: CETStudyHelper-apk
-          path: ${{ steps.buildozer.outputs.filename }}
+          path: mobile/bin/*.apk
           if-no-files-found: error
