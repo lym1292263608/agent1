@@ -25,10 +25,10 @@ fullscreen = 0
 # 需要联网访问大模型接口
 android.permissions = INTERNET,ACCESS_NETWORK_STATE
 
-# 目标/最低 SDK（可按需调整；首次构建会自动下载对应 SDK/NDK）
-android.api = 34
-android.minapi = 24
-android.ndk = 25b
+# 目标/最低 SDK（首次构建会自动下载对应 SDK/NDK）
+android.api = 33
+android.minapi = 21
+# 不显式指定 NDK，交给 buildozer-action 自动选择匹配版本，避免版本不匹配导致失败
 # 只打 arm64 可显著缩短构建时间；需要兼容老设备再放开 armeabi-v7a
 android.archs = arm64-v8a
 
