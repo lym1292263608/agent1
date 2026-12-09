@@ -1,0 +1,42 @@
+name: Build Android APK
+
+# 触发方式：
+#  1) push 到 main/master 自动构建
+#  2) 也可在 GitHub 页面 Actions -> Build Android APK -> Run workflow 手动触发
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 缓存 buildozer 全局目录（Android SDK/NDK 等），加速后续构建
+      - name: Cache buildozer global directory
+        uses: actions/cache@v4
+        with:
+          path: .buildozer_global
+          key: buildozer-global-${{ hashFiles('mobile/buildozer.spec') }}
+
+      # 用官方 kivy/buildozer 镜像在容器内构建（runner 自带 Docker）
+      - name: Build APK with Buildozer
+        run: |
+          mkdir -p .buildozer_global
+          docker run --rm \
+            -v "${{ github.workspace }}/mobile":/home/user/hostcwd \
+            -v "${{ github.workspace }}/.buildozer_global":/home/user/.buildozer \
+            kivy/buildozer:latest -v android debug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CETStudyHelper-apk
+          path: mobile/bin/*.apk
+          if-no-files-found: error
