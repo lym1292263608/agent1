@@ -14,25 +14,38 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      # 缓存 buildozer 全局目录（Android SDK/NDK 等），加速后续构建
+      # 缓存 buildozer 全局目录（Android SDK/NDK + 已接受的许可），加速后续构建。
+      # 用 v2 前缀，确保之前失败的旧缓存不被复用。
       - name: Cache buildozer global directory
         uses: actions/cache@v4
         with:
           path: .buildozer_global
-          key: buildozer-global-${{ hashFiles('mobile/buildozer.spec') }}
+          key: buildozer-global-v2-${{ hashFiles('mobile/buildozer.spec') }}
 
-      # 用官方 kivy/buildozer 镜像在容器内构建（runner 自带 Docker）
+      # 用官方 kivy/buildozer 镜像在容器内构建。
+      # 关键：用 `yes | buildozer ...` 自动回答 "Accept? (y/N)"，
+      # 从而接受 Google SDK 许可、正确安装含 aidl 的 build-tools，
+      # 否则会出现 "Aidl not found, please install it."。
       - name: Build APK with Buildozer
         run: |
           mkdir -p .buildozer_global
-          docker run --rm \
+          docker run --rm --user root \
+            -e HOME=/home/user \
             -v "${{ github.workspace }}/mobile":/home/user/hostcwd \
             -v "${{ github.workspace }}/.buildozer_global":/home/user/.buildozer \
-            kivy/buildozer:latest -v android debug
+            --entrypoint /bin/sh \
+            kivy/buildozer:latest -c "yes | buildozer -v android debug"
+
+      - name: Show produced files
+        if: always()
+        run: |
+          echo "---- mobile/bin ----"
+          ls -la mobile/bin 2>/dev/null || echo "(no bin dir)"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
